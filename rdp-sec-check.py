@@ -1,6 +1,13 @@
 #!/usr/bin/env python3
 # rdp-sec-check
-# Copyright (C) 2014 Mark Lowe (mrl@portcullis-security.com)
+#
+# Originally written in Perl by Mark Lowe (mrl@portcullis-security.com)
+# Copyright (C) 2014 Mark Lowe
+# https://github.com/portcullislabs/rdp-sec-check
+#
+# Python port by Michał Majchrowicz
+# Copyright (C) 2026 Michał Majchrowicz
+# https://github.com/sectroyer/rdp-sec-check-py
 #
 # This tool may be used for legal purposes only.  Users take full responsibility
 # for any actions performed using this tool.  The author accepts no liability
@@ -18,7 +25,9 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 #
-# Python conversion - no external dependencies required.
+# This Python port is a full reimplementation with no external dependencies
+# (pure stdlib), adding SOCKS4 / SOCKS4a / SOCKS5 proxy support and
+# per-issue remediation advice.
 #
 # References:
 # [MS-RDPBCGR]: Remote Desktop Protocol: Basic Connectivity and Graphics Remoting Specification
