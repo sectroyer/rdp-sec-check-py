@@ -44,6 +44,24 @@ from datetime import datetime
 
 VERSION = "0.9-beta"
 
+# ---------------------------------------------------------------------------
+# ANSI color helpers (enabled via -c / --color)
+# ---------------------------------------------------------------------------
+
+_R = "\033[0m"          # reset
+USE_COLOR = False
+
+def _c(code: str, text: str) -> str:
+    return f"{code}{text}{_R}" if USE_COLOR else text
+
+def c_header(t):  return _c("\033[1;36m", t)   # bold cyan  — section headers
+def c_good(t):    return _c("\033[1;32m", t)   # bold green — supported / TRUE
+def c_bad(t):     return _c("\033[1;31m", t)   # bold red   — not supported / issue
+def c_warn(t):    return _c("\033[1;33m", t)   # bold yellow — warnings / old server
+def c_info(t):    return _c("\033[36m",   t)   # cyan        — informational
+def c_dim(t):     return _c("\033[2m",    t)   # dim         — FALSE / debug
+def c_desc(t):    return _c("\033[33m",   t)   # yellow      — issue descriptions
+
 RDP_NEG_TYPE = {
     0x01: "TYPE_RDP_NEG_REQ",
     0x02: "TYPE_RDP_NEG_RSP",
@@ -526,12 +544,12 @@ def get_socket_conn(ip: str, port: int, timeout: int, max_fails: int, debug: int
                 sock = _socks_connect(proxy, proxy_target, port, timeout)
             return sock
         except socket.timeout:
-            print("[W] Timeout on connect. Retrying...")
+            print(f"{c_warn('[W]')} Timeout on connect. Retrying...")
         except OSError as e:
-            print(f"[W] Connection failed: {e}")
+            print(f"{c_warn('[W]')} Connection failed: {e}")
         failcount += 1
         if failcount > max_fails:
-            print(f"\nERROR: failed to connect {failcount} time(s)")
+            print(f"\n{c_bad('ERROR')}: failed to connect {failcount} time(s)")
             return None
 
 
@@ -544,7 +562,7 @@ def do_handshake(sock: socket.socket, data: bytes, timeout: int, debug: int):
     try:
         sock.sendall(data)
     except OSError as e:
-        print(f"[W] Send failed: {e}")
+        print(f"{c_warn('[W]')} Send failed: {e}")
         return None
 
     # Read the 4-byte TPKT header first
@@ -557,7 +575,7 @@ def do_handshake(sock: socket.socket, data: bytes, timeout: int, debug: int):
                 break
             header += chunk
     except socket.timeout:
-        print("[W] Timeout on recv. Results may be unreliable.")
+        print(f"{c_warn('[W]')} Timeout on recv. Results may be unreliable.")
         return None
 
     if len(header) != 4:
@@ -577,7 +595,7 @@ def do_handshake(sock: socket.socket, data: bytes, timeout: int, debug: int):
             sock.settimeout(timeout)
             chunk = sock.recv(length - len(response))
         except socket.timeout:
-            print("[W] Timeout on recv. Results may be unreliable.")
+            print(f"{c_warn('[W]')} Timeout on recv. Results may be unreliable.")
             break
         if not chunk:
             break
@@ -658,7 +676,7 @@ def scan_host(host: str, ip: str, port: int, timeout: int, max_fails: int, debug
     print()
 
     # ---- Check supported protocols ----------------------------------------
-    print("[+] Checking supported protocols\n")
+    print(f"{c_header('[+]')} Checking supported protocols\n")
 
     for proto_key, test_fn, label in [
         ("PROTOCOL_RDP",    test_std_rdp_security,    "RDP Security (PROTOCOL_RDP)"),
@@ -668,12 +686,18 @@ def scan_host(host: str, ip: str, port: int, timeout: int, max_fails: int, debug
         print(f"[-] Checking if {label} is supported...", end="", flush=True)
         sock = get_socket_conn(ip, port, timeout, max_fails, debug, proxy=proxy, domain=host)
         if sock is None:
-            print("[E] Unable to create socket\n")
+            print(f"{c_bad('[E]')} Unable to create socket\n")
             return
         response = test_fn(sock, timeout, debug)
         sock.close()
 
         supported, msg = _parse_neg_response(response, proto_key)
+        if supported is True:
+            msg = c_good(msg)
+        elif supported is None:
+            msg = c_warn(msg)
+        else:
+            msg = c_bad(msg)
         print(msg)
 
         if supported is True:
@@ -686,7 +710,7 @@ def scan_host(host: str, ip: str, port: int, timeout: int, max_fails: int, debug
 
     # ---- Check RDP Security Layer encryption methods -----------------------
     print()
-    print("[+] Checking RDP Security Layer\n")
+    print(f"{c_header('[+]')} Checking RDP Security Layer\n")
 
     for enc_byte in [0x00, 0x01, 0x02, 0x08, 0x10]:
         enc_name = ENCRYPTION_METHOD.get(enc_byte, f"0x{enc_byte:08x}")
@@ -694,14 +718,14 @@ def scan_host(host: str, ip: str, port: int, timeout: int, max_fails: int, debug
 
         sock = get_socket_conn(ip, port, timeout, max_fails, debug, proxy=proxy, domain=host)
         if sock is None:
-            print("Not supported")
+            print(c_bad("Not supported"))
             continue
 
         # Step 1: old X.224 connection request (should yield 11-byte response)
         response = test_classic_rdp_security(sock, timeout, debug)
         if response is None or len(response) != 11:
             sock.close()
-            print("Not supported")
+            print(c_bad("Not supported"))
             continue
 
         # Step 2: MCS Connect-Initial on the same connection
@@ -709,7 +733,7 @@ def scan_host(host: str, ip: str, port: int, timeout: int, max_fails: int, debug
         sock.close()
 
         if response_mcs is None or len(response_mcs) <= 8:
-            print("Not supported")
+            print(c_bad("Not supported"))
             continue
 
         # BER-decode the T.125 Connect-Response (starts at byte 7)
@@ -724,8 +748,8 @@ def scan_host(host: str, ip: str, port: int, timeout: int, max_fails: int, debug
             user_data: bytes = ber_node["value"][3]["value"]
         except Exception as e:
             if debug:
-                print(f"\n[D] BER decode error: {e}")
-            print("Not supported")
+                print(f"\n{c_dim('[D]')} BER decode error: {e}")
+            print(c_bad("Not supported"))
             continue
 
         # Extract SC_CORE (0x0c01) and SC_SECURITY (0x0c02) blocks from userData.
@@ -735,13 +759,13 @@ def scan_host(host: str, ip: str, port: int, timeout: int, max_fails: int, debug
         # Each block: 2-byte type, 2-byte length, then body data.
         m = re.search(rb"\x01\x0c..(.*)\x02\x0c..(.*)", user_data, re.DOTALL)
         if not m:
-            print("Not supported - could not parse server data")
+            print(c_bad("Not supported - could not parse server data"))
             continue
 
         sc_sec = m.group(2)
 
         if len(sc_sec) < 16:
-            print("Not supported - SC_SECURITY too short")
+            print(c_bad("Not supported - SC_SECURITY too short"))
             continue
 
         enc_method_val = struct.unpack_from("<I", sc_sec, 0)[0]
@@ -751,12 +775,12 @@ def scan_host(host: str, ip: str, port: int, timeout: int, max_fails: int, debug
         enc_method_name = ENCRYPTION_METHOD.get(enc_method_val, f"0x{enc_method_val:08x}")
 
         if enc_method_val == enc_byte:
-            print(f"Supported. Server encryption level: {enc_level_name}")
+            print(c_good(f"Supported. Server encryption level: {enc_level_name}"))
             config["encryption_level"][enc_level_name]  = True
             config["encryption_method"][enc_method_name] = True
             config["protocols"]["PROTOCOL_RDP"] = True  # only way to detect on Win2000/XP
         else:
-            print(f"Not supported. Negotiated {enc_method_name}. Server encryption level: {enc_level_name}")
+            print(c_warn(f"Not supported. Negotiated {enc_method_name}. Server encryption level: {enc_level_name}"))
             config["encryption_level"][enc_level_name]  = False
             config["encryption_method"][enc_method_name] = False
 
@@ -790,26 +814,28 @@ def scan_host(host: str, ip: str, port: int, timeout: int, max_fails: int, debug
 
     # ---- Summaries ---------------------------------------------------------
     print()
-    print("[+] Summary of protocol support\n")
+    print(f"{c_header('[+]')} Summary of protocol support\n")
     for proto, supported in config["protocols"].items():
-        print(f"[-] {ip}:{port} supports {proto:<15}: {'TRUE' if supported else 'FALSE'}")
+        val = c_good("TRUE") if supported else c_dim("FALSE")
+        print(f"[-] {ip}:{port} supports {proto:<15}: {val}")
 
     print()
-    print("[+] Summary of RDP encryption support\n")
+    print(f"{c_header('[+]')} Summary of RDP encryption support\n")
     for level in sorted(config["encryption_level"].keys()):
         print(f"[-] {ip}:{port} has encryption level: {level}")
     for enc_val in ENCRYPTION_METHOD_ORDERED:
         enc_name = ENCRYPTION_METHOD[enc_val]
         supported = config["encryption_method"].get(enc_name)
-        print(f"[-] {ip}:{port} supports {enc_name:<25}: {'TRUE' if supported else 'FALSE'}")
+        val = c_good("TRUE") if supported else c_dim("FALSE")
+        print(f"[-] {ip}:{port} supports {enc_name:<25}: {val}")
 
     print()
-    print("[+] Summary of security issues\n")
+    print(f"{c_header('[+]')} Summary of security issues\n")
     for issue in config["issues"]:
-        print(f"[-] {ip}:{port} has issue {issue}")
+        print(f"[-] {ip}:{port} {c_bad(f'has issue {issue}')}")
         desc = ISSUE_DESCRIPTIONS.get(issue)
         if desc:
-            print(f"    {desc}\n")
+            print(f"    {c_desc(desc)}\n")
 
     if debug:
         import pprint
@@ -878,10 +904,15 @@ def main():
     parser.add_argument("--socks",   metavar="[socks4://|socks4a://|socks5://][user:pass@]host:port",
                         help="SOCKS proxy (default scheme: socks5). "
                              "SOCKS4a and SOCKS5 resolve hostnames remotely.")
+    parser.add_argument("-c", "--color",   action="store_true", help="Colorize output with ANSI codes")
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--debug",   action="count", default=0)
 
     args = parser.parse_args()
+
+    # --- Enable color --------------------------------------------------------
+    global USE_COLOR
+    USE_COLOR = args.color
 
     # --- Parse SOCKS proxy ---------------------------------------------------
     proxy: Optional[SocksProxy] = None
@@ -889,9 +920,9 @@ def main():
         try:
             proxy = parse_socks_proxy(args.socks)
         except ValueError as e:
-            print(f"[E] Invalid --socks argument: {e}")
+            print(f"{c_bad('[E]')} Invalid --socks argument: {e}")
             sys.exit(1)
-        print(f"[*] Using SOCKS proxy: {proxy}")
+        print(f"{c_info('[*]')} Using SOCKS proxy: {proxy}")
 
     # With SOCKS4a or SOCKS5 the proxy can resolve hostnames remotely, so local
     # resolution is best-effort (used only for display).  With SOCKS4 or no
@@ -902,7 +933,7 @@ def main():
         try:
             outf = open(args.outfile, "w")
         except IOError as e:
-            print(f"[E] Can't write to {args.outfile}: {e}")
+            print(f"{c_bad('[E]')} Can't write to {args.outfile}: {e}")
             sys.exit(1)
         sys.stdout = _Tee(sys.__stdout__, outf)
         sys.stderr = sys.stdout
@@ -926,12 +957,12 @@ def main():
                         targets.append({"ip": ip, "hostname": host, "port": port})
                     elif remote_dns:
                         # Can't resolve locally but proxy will handle it
-                        print(f"[W] Unable to resolve {host} locally; relying on proxy DNS.")
+                        print(f"{c_warn('[W]')} Unable to resolve {host} locally; relying on proxy DNS.")
                         targets.append({"ip": host, "hostname": host, "port": port})
                     else:
-                        print(f"[W] Unable to resolve host {host}. Ignoring line: {line}")
+                        print(f"{c_warn('[W]')} Unable to resolve host {host}. Ignoring line: {line}")
         except IOError as e:
-            print(f"[E] Can't open {args.file}: {e}")
+            print(f"{c_bad('[E]')} Can't open {args.file}: {e}")
             sys.exit(1)
 
     elif args.host:
@@ -943,10 +974,10 @@ def main():
         ip = resolve(host, args.debug)
         if not ip:
             if remote_dns:
-                print(f"[W] Unable to resolve {host} locally; relying on proxy DNS.")
+                print(f"{c_warn('[W]')} Unable to resolve {host} locally; relying on proxy DNS.")
                 ip = host  # proxy_target will use domain=host anyway
             else:
-                print(f"[E] Can't resolve hostname {host}")
+                print(f"{c_bad('[E]')} Can't resolve hostname {host}")
                 sys.exit(1)
         targets.append({"ip": ip, "hostname": host, "port": port})
 
@@ -956,7 +987,7 @@ def main():
 
     now = datetime.now().strftime("%c")
     print(f"Starting rdp-sec-check v{VERSION} ( http://labs.portcullis.co.uk/application/rdp-sec-check/ ) at {now}")
-    print(f"\n[+] Scanning {len(targets)} hosts")
+    print(f"\n{c_header('[+]')} Scanning {len(targets)} hosts")
 
     for target in targets:
         scan_host(
