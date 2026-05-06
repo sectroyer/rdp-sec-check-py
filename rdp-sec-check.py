@@ -922,7 +922,6 @@ def main():
         except ValueError as e:
             print(f"{c_bad('[E]')} Invalid --socks argument: {e}")
             sys.exit(1)
-        print(f"{c_info('[*]')} Using SOCKS proxy: {proxy}")
 
     # With SOCKS4a or SOCKS5 the proxy can resolve hostnames remotely, so local
     # resolution is best-effort (used only for display).  With SOCKS4 or no
@@ -987,6 +986,8 @@ def main():
 
     now = datetime.now().strftime("%c")
     print(f"Starting rdp-sec-check v{VERSION} ( http://labs.portcullis.co.uk/application/rdp-sec-check/ ) at {now}")
+    if proxy:
+        print(f"\n{c_info('[*]')} Using SOCKS proxy: {proxy}")
     print(f"\n{c_header('[+]')} Scanning {len(targets)} hosts")
 
     for target in targets:
