@@ -38,7 +38,6 @@ import socket
 import struct
 import argparse
 import re
-from dataclasses import dataclass
 from typing import Optional
 from datetime import datetime
 
@@ -310,14 +309,15 @@ def hdump(data: bytes, debug: int = 2) -> None:
 # SOCKS proxy support (SOCKS4 / SOCKS4a / SOCKS5)
 # ---------------------------------------------------------------------------
 
-@dataclass
 class SocksProxy:
     """Parsed SOCKS proxy configuration."""
-    type: str            # "socks4" | "socks4a" | "socks5"
-    host: str
-    port: int
-    username: Optional[str] = None
-    password: Optional[str] = None
+    def __init__(self, type: str, host: str, port: int,
+                 username: Optional[str] = None, password: Optional[str] = None):
+        self.type = type            # "socks4" | "socks4a" | "socks5"
+        self.host = host
+        self.port = port
+        self.username = username
+        self.password = password
 
     def __str__(self):
         auth = f"{self.username}:***@" if self.username else ""
