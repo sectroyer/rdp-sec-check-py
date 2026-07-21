@@ -577,6 +577,9 @@ def do_handshake(sock: socket.socket, data: bytes, timeout: int, debug: int):
     except socket.timeout:
         print(f"{c_warn('[W]')} Timeout on recv. Results may be unreliable.")
         return None
+    except OSError as e:
+        print(f"{c_warn('[W]')} Receive failed: {e}")
+        return None
 
     if len(header) != 4:
         return None
@@ -597,6 +600,9 @@ def do_handshake(sock: socket.socket, data: bytes, timeout: int, debug: int):
         except socket.timeout:
             print(f"{c_warn('[W]')} Timeout on recv. Results may be unreliable.")
             break
+        except OSError as e:
+            print(f"{c_warn('[W]')} Receive failed: {e}")
+            return None
         if not chunk:
             break
         if debug > 1:
